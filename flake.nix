@@ -1,5 +1,5 @@
 {
-  description = "Hyprland-style dwindle tiling and animations for KWin";
+  description = "kwindle: Hyprland-style dwindle tiling and animations for KWin";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -14,12 +14,12 @@
     in
     {
       overlays.default = final: prev: {
-        vibe-kwindle = final.callPackage ./package.nix { };
+        kwindle = final.callPackage ./package.nix { };
       };
 
       packages = forAllSystems (pkgs: rec {
-        vibe-kwindle = pkgs.callPackage ./package.nix { };
-        default = vibe-kwindle;
+        kwindle = pkgs.callPackage ./package.nix { };
+        default = kwindle;
       });
 
       devShells = forAllSystems (pkgs: {

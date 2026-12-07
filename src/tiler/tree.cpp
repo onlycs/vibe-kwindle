@@ -9,7 +9,7 @@
 #include <cmath>
 #include <limits>
 
-namespace Dwindle
+namespace Kwindle
 {
 
 static QRectF noNegativeSize(QRectF r)
@@ -323,4 +323,4 @@ void Tree::recalc()
     }
 }
 
-} // namespace Dwindle
+} // namespace Kwindle

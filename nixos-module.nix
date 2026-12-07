@@ -6,10 +6,10 @@
 }:
 
 let
-  cfg = config.programs.vibe-kwindle;
+  cfg = config.programs.kwindle;
 in
 {
-  options.programs.vibe-kwindle = {
+  options.programs.kwindle = {
     enable = lib.mkEnableOption "Hyprland-style dwindle tiling for KWin";
 
     package = lib.mkOption {
@@ -24,7 +24,7 @@ in
   config = lib.mkIf cfg.enable {
     # Installed system-wide so kwin_wayland finds it on QT_PLUGIN_PATH.
     # Enable it per user in kwinrc:
-    #   [Plugins] dwindleEnabled=true, dwindleanimEnabled=true
+    #   [Plugins] kwindleEnabled=true, kwindleanimEnabled=true
     environment.systemPackages = [ cfg.package ];
   };
 }

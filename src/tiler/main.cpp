@@ -7,7 +7,7 @@
 #include <main.h>
 #include <plugin.h>
 
-class DwindleFactory : public KWin::PluginFactory
+class KwindleFactory : public KWin::PluginFactory
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID PluginFactory_iid FILE "metadata.json")
@@ -16,7 +16,7 @@ class DwindleFactory : public KWin::PluginFactory
 public:
     std::unique_ptr<KWin::Plugin> create() const override
     {
-        return std::make_unique<Dwindle::Tiler>();
+        return std::make_unique<Kwindle::Tiler>();
     }
 };
 

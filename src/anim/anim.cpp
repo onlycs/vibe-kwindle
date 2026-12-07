@@ -58,10 +58,10 @@ static QRectF lerp(const QRectF &a, const QRectF &b, qreal t)
                   a.height() + (b.height() - a.height()) * t);
 }
 
-DwindleAnimEffect::DwindleAnimEffect()
+KwindleAnimEffect::KwindleAnimEffect()
 {
-    connect(effects, &EffectsHandler::windowAdded, this, &DwindleAnimEffect::windowAdded);
-    connect(effects, &EffectsHandler::windowClosed, this, &DwindleAnimEffect::windowClosed);
+    connect(effects, &EffectsHandler::windowAdded, this, &KwindleAnimEffect::windowAdded);
+    connect(effects, &EffectsHandler::windowClosed, this, &KwindleAnimEffect::windowClosed);
     connect(effects, &EffectsHandler::windowDeleted, this, [this](EffectWindow *w) {
         m_animations.erase(w);
     });
@@ -72,24 +72,24 @@ DwindleAnimEffect::DwindleAnimEffect()
     }
 }
 
-DwindleAnimEffect::~DwindleAnimEffect() = default;
+KwindleAnimEffect::~KwindleAnimEffect() = default;
 
-bool DwindleAnimEffect::supported()
+bool KwindleAnimEffect::supported()
 {
     return effects->animationsSupported();
 }
 
-int DwindleAnimEffect::requestedEffectChainPosition() const
+int KwindleAnimEffect::requestedEffectChainPosition() const
 {
     return 50;
 }
 
-bool DwindleAnimEffect::isActive() const
+bool KwindleAnimEffect::isActive() const
 {
     return !m_animations.empty();
 }
 
-bool DwindleAnimEffect::isAnimatedWindow(EffectWindow *w) const
+bool KwindleAnimEffect::isAnimatedWindow(EffectWindow *w) const
 {
     if (w->isPopupWindow() || w->isSpecialWindow() || w->isOutline() || w->isLockScreen()) {
         return false;
@@ -104,12 +104,12 @@ bool DwindleAnimEffect::isAnimatedWindow(EffectWindow *w) const
     return w->isNormalWindow() || w->isDialog();
 }
 
-void DwindleAnimEffect::manage(EffectWindow *w)
+void KwindleAnimEffect::manage(EffectWindow *w)
 {
-    connect(w, &EffectWindow::windowFrameGeometryChanged, this, &DwindleAnimEffect::frameGeometryChanged);
+    connect(w, &EffectWindow::windowFrameGeometryChanged, this, &KwindleAnimEffect::frameGeometryChanged);
 }
 
-void DwindleAnimEffect::start(Animation &anim, Kind kind)
+void KwindleAnimEffect::start(Animation &anim, Kind kind)
 {
     anim.kind = kind;
     anim.timeLine.reset();
@@ -118,7 +118,7 @@ void DwindleAnimEffect::start(Animation &anim, Kind kind)
     anim.timeLine.setEasingCurve(kind == Kind::Close ? md3Accel() : md3Decel());
 }
 
-void DwindleAnimEffect::windowAdded(EffectWindow *w)
+void KwindleAnimEffect::windowAdded(EffectWindow *w)
 {
     manage(w);
 
@@ -140,7 +140,7 @@ void DwindleAnimEffect::windowAdded(EffectWindow *w)
     effects->addRepaintFull();
 }
 
-void DwindleAnimEffect::windowClosed(EffectWindow *w)
+void KwindleAnimEffect::windowClosed(EffectWindow *w)
 {
     if (effects->activeFullScreenEffect() || !isAnimatedWindow(w) || !w->isVisible() || w->skipsCloseAnimation()
         || w->data(WindowClosedGrabRole).value<void *>()) {
@@ -157,7 +157,7 @@ void DwindleAnimEffect::windowClosed(EffectWindow *w)
     effects->addRepaintFull();
 }
 
-QRectF DwindleAnimEffect::currentRect(EffectWindow *w, const Animation &anim) const
+QRectF KwindleAnimEffect::currentRect(EffectWindow *w, const Animation &anim) const
 {
     if (anim.kind != Kind::Move) {
         return toQ(w->frameGeometry());
@@ -165,7 +165,7 @@ QRectF DwindleAnimEffect::currentRect(EffectWindow *w, const Animation &anim) co
     return lerp(anim.from, anim.to, anim.timeLine.value());
 }
 
-void DwindleAnimEffect::frameGeometryChanged(EffectWindow *w, const RectF &oldGeometry)
+void KwindleAnimEffect::frameGeometryChanged(EffectWindow *w, const RectF &oldGeometry)
 {
     auto it = m_animations.find(w);
     if (it != m_animations.end() && it->second.kind != Kind::Move) {
@@ -173,7 +173,7 @@ void DwindleAnimEffect::frameGeometryChanged(EffectWindow *w, const RectF &oldGe
     }
 
     Window *window = w->window();
-    const qint64 deadline = window ? window->property("dwindleAnimDeadline").toLongLong() : 0;
+    const qint64 deadline = window ? window->property("kwindleAnimDeadline").toLongLong() : 0;
     const bool wanted = QDateTime::currentMSecsSinceEpoch() <= deadline;
 
     if (!wanted || w->isUserMove() || w->isUserResize() || w->isFullScreen() || !isAnimatedWindow(w) || effects->activeFullScreenEffect()) {
@@ -196,14 +196,14 @@ void DwindleAnimEffect::frameGeometryChanged(EffectWindow *w, const RectF &oldGe
     effects->addRepaintFull();
 }
 
-void DwindleAnimEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data)
+void KwindleAnimEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data)
 {
     auto it = m_animations.find(w);
     if (it != m_animations.end()) {
         Animation &anim = it->second;
         if (anim.waiting) {
             Window *window = w->window();
-            const QRectF target = window ? window->property("dwindleTarget").toRectF() : QRectF();
+            const QRectF target = window ? window->property("kwindleTarget").toRectF() : QRectF();
             const bool pending = target.isValid() && !near(target, toQ(w->frameGeometry()));
             if (!pending || QDateTime::currentMSecsSinceEpoch() > anim.waitDeadline) {
                 anim.waiting = false;
@@ -219,12 +219,12 @@ void DwindleAnimEffect::prePaintWindow(RenderView *view, EffectWindow *w, Window
     effects->prePaintWindow(view, w, data);
 }
 
-#if DWINDLE_PAINT_RETURNS_BOOL
+#if KWINDLE_PAINT_RETURNS_BOOL
 bool
 #else
 void
 #endif
-DwindleAnimEffect::paintWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data)
+KwindleAnimEffect::paintWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data)
 {
     auto it = m_animations.find(w);
     if (it != m_animations.end()) {
@@ -260,14 +260,14 @@ DwindleAnimEffect::paintWindow(const RenderTarget &renderTarget, const RenderVie
         }
     }
 
-#if DWINDLE_PAINT_RETURNS_BOOL
+#if KWINDLE_PAINT_RETURNS_BOOL
     return effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
 #else
     effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
 #endif
 }
 
-void DwindleAnimEffect::postPaintScreen()
+void KwindleAnimEffect::postPaintScreen()
 {
     for (auto it = m_animations.begin(); it != m_animations.end();) {
         it->first->addRepaintFull();

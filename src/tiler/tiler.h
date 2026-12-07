@@ -27,7 +27,7 @@ class VirtualDesktop;
 class Window;
 }
 
-namespace Dwindle
+namespace Kwindle
 {
 
 class Tiler : public KWin::Plugin, public KWin::InputEventFilter
@@ -104,7 +104,7 @@ private:
 
     QAction *m_toggleFloatAction = nullptr;
 
-    // [Dwindle] in kwinrc
+    // [Kwindle] in kwinrc
     int m_gapsIn = 3;
     int m_gapsOut = 6;
     QRegularExpression m_floatClasses;
@@ -112,4 +112,4 @@ private:
     QRegularExpression m_floatWindows; // matched against "<class> <title>"
 };
 
-} // namespace Dwindle
+} // namespace Kwindle

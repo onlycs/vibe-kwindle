@@ -5,8 +5,8 @@
         windowsOut          : 300ms md3_accel, popin 60%
         fade                : 300ms md3_decel
 
-    Moves/resizes are animated only when the dwindle tiler asks for it (see
-    dwindleAnimDeadline in tiler.cpp), so manual drags and resizes stay 1:1
+    Moves/resizes are animated only when the kwindle tiler asks for it (see
+    kwindleAnimDeadline in tiler.cpp), so manual drags and resizes stay 1:1
     like Hyprland's animate_mouse_windowdragging / animate_manual_resizes.
 
     SPDX-License-Identifier: MPL-2.0
@@ -22,8 +22,8 @@
 
 #include <QRectF>
 
-#ifndef DWINDLE_PAINT_RETURNS_BOOL
-#define DWINDLE_PAINT_RETURNS_BOOL 0
+#ifndef KWINDLE_PAINT_RETURNS_BOOL
+#define KWINDLE_PAINT_RETURNS_BOOL 0
 #endif
 
 #include <unordered_map>
@@ -31,16 +31,16 @@
 namespace KWin
 {
 
-class DwindleAnimEffect : public Effect
+class KwindleAnimEffect : public Effect
 {
     Q_OBJECT
 
 public:
-    DwindleAnimEffect();
-    ~DwindleAnimEffect() override;
+    KwindleAnimEffect();
+    ~KwindleAnimEffect() override;
 
     void prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data) override;
-#if DWINDLE_PAINT_RETURNS_BOOL
+#if KWINDLE_PAINT_RETURNS_BOOL
     bool
 #else
     void

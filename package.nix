@@ -8,7 +8,7 @@
   kdePackages,
 }:
 stdenv.mkDerivation {
-  pname = "vibe-kwindle";
+  pname = "kwindle";
   version = "0.1.0-kwin${kdePackages.kwin.version}";
 
   src = lib.fileset.toSource {

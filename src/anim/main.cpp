@@ -7,9 +7,9 @@
 namespace KWin
 {
 
-KWIN_EFFECT_FACTORY_SUPPORTED(DwindleAnimEffect,
+KWIN_EFFECT_FACTORY_SUPPORTED(KwindleAnimEffect,
                               "metadata.json",
-                              return DwindleAnimEffect::supported();)
+                              return KwindleAnimEffect::supported();)
 
 } // namespace KWin
 

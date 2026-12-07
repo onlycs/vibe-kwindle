@@ -24,16 +24,16 @@
 #include <algorithm>
 #include <cmath>
 
-Q_LOGGING_CATEGORY(KWIN_DWINDLE, "kwin_dwindle", QtWarningMsg)
+Q_LOGGING_CATEGORY(KWIN_KWINDLE, "kwin_kwindle", QtWarningMsg)
 
-namespace Dwindle
+namespace Kwindle
 {
 
-// Window properties read by the dwindle-anim effect.
-//   dwindleAnimDeadline (qint64 ms since epoch): animate geometry changes
+// Window properties read by the kwindleanim effect.
+//   kwindleAnimDeadline (qint64 ms since epoch): animate geometry changes
 //     that land before this time. Layout changes set it, drags don't, which
 //     matches animate_manual_resizes = false / animate_mouse_windowdragging = false.
-//   dwindleTarget (QRectF): where a freshly opened window is about to be
+//   kwindleTarget (QRectF): where a freshly opened window is about to be
 //     placed, so the open animation can wait for it instead of popping in
 //     at KWin's initial placement.
 static constexpr qint64 s_animWindowMs = 500;
@@ -61,7 +61,7 @@ static bool sticks(double a, double b)
 
 static void markAnimated(KWin::Window *w, bool animate)
 {
-    w->setProperty("dwindleAnimDeadline", animate ? QDateTime::currentMSecsSinceEpoch() + s_animWindowMs : qint64(0));
+    w->setProperty("kwindleAnimDeadline", animate ? QDateTime::currentMSecsSinceEpoch() + s_animWindowMs : qint64(0));
 }
 
 Tiler::Tiler()
@@ -71,8 +71,8 @@ Tiler::Tiler()
 
     m_toggleFloatAction = new QAction(this);
     m_toggleFloatAction->setProperty("componentName", QStringLiteral("kwin"));
-    m_toggleFloatAction->setObjectName(QStringLiteral("DwindleToggleFloat"));
-    m_toggleFloatAction->setText(QStringLiteral("Dwindle: Toggle Floating"));
+    m_toggleFloatAction->setObjectName(QStringLiteral("KwindleToggleFloat"));
+    m_toggleFloatAction->setText(QStringLiteral("Kwindle: Toggle Floating"));
     KGlobalAccel::setGlobalShortcut(m_toggleFloatAction, QList<QKeySequence>{QKeySequence(Qt::META | Qt::Key_W)});
     connect(m_toggleFloatAction, &QAction::triggered, this, &Tiler::toggleFloating);
 
@@ -117,7 +117,7 @@ void Tiler::loadConfig()
 {
     KSharedConfig::Ptr config = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
     config->reparseConfiguration();
-    const KConfigGroup group = config->group(QStringLiteral("Dwindle"));
+    const KConfigGroup group = config->group(QStringLiteral("Kwindle"));
 
     m_gapsIn = group.readEntry("GapsIn", 3);
     m_gapsOut = group.readEntry("GapsOut", 6);
@@ -130,13 +130,13 @@ void Tiler::loadConfig()
     m_floatTitles = QRegularExpression(titles.isEmpty() ? QStringLiteral("(?!)") : titles);
     m_floatWindows = QRegularExpression(windows.isEmpty() ? QStringLiteral("(?!)") : windows);
     if (!m_floatClasses.isValid()) {
-        qCWarning(KWIN_DWINDLE) << "invalid FloatClasses regex:" << m_floatClasses.errorString();
+        qCWarning(KWIN_KWINDLE) << "invalid FloatClasses regex:" << m_floatClasses.errorString();
     }
     if (!m_floatTitles.isValid()) {
-        qCWarning(KWIN_DWINDLE) << "invalid FloatTitles regex:" << m_floatTitles.errorString();
+        qCWarning(KWIN_KWINDLE) << "invalid FloatTitles regex:" << m_floatTitles.errorString();
     }
     if (!m_floatWindows.isValid()) {
-        qCWarning(KWIN_DWINDLE) << "invalid FloatWindows regex:" << m_floatWindows.errorString();
+        qCWarning(KWIN_KWINDLE) << "invalid FloatWindows regex:" << m_floatWindows.errorString();
     }
 }
 
@@ -400,7 +400,7 @@ void Tiler::place(KWin::Window *w, const QRectF &box, const QRectF &area, bool a
         w->setMaximize(false, false);
     }
 
-    w->setProperty("dwindleTarget", rect);
+    w->setProperty("kwindleTarget", rect);
     if (toQ(w->moveResizeGeometry()) == rect) {
         return;
     }
@@ -426,7 +426,7 @@ void Tiler::setFloatingGeometry(KWin::Window *w, const QRectF &around)
     rect.moveLeft(std::clamp(rect.left(), area.left(), std::max(area.left(), area.right() - rect.width())));
     rect.moveTop(std::clamp(rect.top(), area.top(), std::max(area.top(), area.bottom() - rect.height())));
 
-    w->setProperty("dwindleTarget", QRectF());
+    w->setProperty("kwindleTarget", QRectF());
     markAnimated(w, true);
     w->moveResize(KWin::RectF(QRectF(rect.topLeft().toPoint(), rect.size().toSize())));
 }
@@ -538,7 +538,7 @@ void Tiler::beginDrag(KWin::Window *w, DragMode mode, Qt::MouseButton button, co
 
         m_drag.hotspot = QPointF(rel.x() * size.width(), rel.y() * size.height());
         geometry = QRectF((cursor - m_drag.hotspot).toPoint(), size);
-        w->setProperty("dwindleTarget", QRectF());
+        w->setProperty("kwindleTarget", QRectF());
         markAnimated(w, false);
         w->moveResize(KWin::RectF(geometry));
         KWin::workspace()->raiseWindow(w);
@@ -654,4 +654,4 @@ void Tiler::endDrag()
     KWin::workspace()->activateWindow(w);
 }
 
-} // namespace Dwindle
+} // namespace Kwindle

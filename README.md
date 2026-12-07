@@ -1,12 +1,12 @@
-# vibe-kwindle
+# kwindle
 
 Hyprland's dwindle tiling for KDE Plasma 6, as native C++ KWin plugins instead
-of a KWin script.
+of a KWin script. (The GitHub repo is `vibe-kwindle`.)
 
-- **`dwindle`** (`kwin/plugins`): the tiler. A port of Hyprland's
+- **`kwindle`** (`kwin/plugins`): the tiler. A port of Hyprland's
   `DwindleAlgorithm` with `preserve_split`, `smart_resizing` and
   `use_active_for_splits`. One tree per (monitor, virtual desktop).
-- **`dwindleanim`** (`kwin/effects/plugins`): Hyprland-style animations with
+- **`kwindleanim`** (`kwin/effects/plugins`): Hyprland-style animations with
   fixed values: popin 60% open/close, `md3_decel` / `md3_accel` beziers, 300 ms.
   Layout changes animate; your own drags and resizes don't.
 
@@ -16,7 +16,7 @@ of a KWin script.
 | --- | --- |
 | Super + left drag | Pick up a window. Tiled windows lift out and drop back into the tree next to the tile under the cursor, on the half the cursor is in. |
 | Super + right drag | Resize. Uses the quadrant you grab, but edges sitting on the monitor border flip to the inner edge. |
-| `DwindleToggleFloat` (default Meta+W) | Toggle floating. |
+| `KwindleToggleFloat` (default Meta+W) | Toggle floating. |
 
 Titlebars are hidden on managed windows. Windows on all desktops always float
 (Hyprland's `pin`).
@@ -27,19 +27,19 @@ The plugin uses KWin's private API, so it has to be built against the exact
 `kwin` you run. The NixOS module builds it with your system's `pkgs`:
 
 ```nix
-inputs.vibe-kwindle.url = "github:onlycs/vibe-kwindle";
+inputs.kwindle.url = "github:onlycs/vibe-kwindle";
 
 # in your nixosSystem modules:
-inputs.vibe-kwindle.nixosModules.default
-{ programs.vibe-kwindle.enable = true; }
+inputs.kwindle.nixosModules.default
+{ programs.kwindle.enable = true; }
 ```
 
 Then enable it in `kwinrc` (with plasma-manager, `programs.plasma.configFile.kwinrc`):
 
 ```ini
 [Plugins]
-dwindleEnabled=true
-dwindleanimEnabled=true
+kwindleEnabled=true
+kwindleanimEnabled=true
 
 [MouseBindings]
 CommandAll1=Nothing
@@ -52,7 +52,7 @@ NextFocusPrefersMouse=true
 
 ## Configuration
 
-`[Dwindle]` in `kwinrc`. Reload with
+`[Kwindle]` in `kwinrc`. Reload with
 `qdbus6 org.kde.KWin /KWin reconfigure`.
 
 | Key | Default | |
