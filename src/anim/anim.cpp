@@ -63,8 +63,9 @@ KwindleAnimEffect::KwindleAnimEffect()
     connect(effects, &EffectsHandler::windowAdded, this, &KwindleAnimEffect::windowAdded);
     connect(effects, &EffectsHandler::windowClosed, this, &KwindleAnimEffect::windowClosed);
     connect(effects, &EffectsHandler::windowDeleted, this, [this](EffectWindow *w) {
-        m_animations.erase(w);
-        m_stretching.erase(w);
+        if (m_animations.erase(w) + m_stretching.erase(w) > 0) {
+            effects->addRepaintFull();
+        }
         std::erase_if(m_effectWindows, [w](const auto &entry) {
             return entry.second == w;
         });
@@ -216,6 +217,7 @@ void KwindleAnimEffect::frameGeometryChanged(EffectWindow *w, const RectF &oldGe
     if (!wanted || w->isUserMove() || w->isUserResize() || w->isFullScreen() || !isAnimatedWindow(w) || effects->activeFullScreenEffect()) {
         if (it != m_animations.end()) {
             m_animations.erase(it);
+            effects->addRepaintFull(); // clear what the cancelled animation drew
         }
         return;
     }
@@ -256,6 +258,7 @@ void KwindleAnimEffect::prePaintWindow(RenderView *view, EffectWindow *w, Window
             data.setTransformed();
         } else {
             m_stretching.erase(w);
+            effects->addRepaintFull(); // drop the last stretched frame
         }
     }
 
@@ -321,8 +324,16 @@ KwindleAnimEffect::paintWindow(const RenderTarget &renderTarget, const RenderVie
 
 void KwindleAnimEffect::postPaintScreen()
 {
+    // Animated and stretched windows are drawn outside their real geometry
+    // (a shrinking window starts out bigger than where it ends up), so a
+    // per-window repaint leaves stale pixels behind: ghost copies that stay
+    // until something else redraws there. Repaint the whole screen while
+    // anything is in flight, including one clean frame after it finishes.
+    if (!m_animations.empty() || !m_stretching.empty()) {
+        effects->addRepaintFull();
+    }
+
     for (auto it = m_animations.begin(); it != m_animations.end();) {
-        it->first->addRepaintFull();
         if (!it->second.waiting && it->second.timeLine.done()) {
             if (it->second.kind == Kind::Open) {
                 it->first->setData(WindowAddedGrabRole, QVariant());
@@ -331,11 +342,6 @@ void KwindleAnimEffect::postPaintScreen()
         } else {
             ++it;
         }
-    }
-
-    // Keep repainting until every stretched client has caught up.
-    if (!m_stretching.empty()) {
-        effects->addRepaintFull();
     }
 
     effects->postPaintScreen();
