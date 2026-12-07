@@ -63,6 +63,7 @@ KwindleAnimEffect::KwindleAnimEffect()
     connect(effects, &EffectsHandler::windowAdded, this, &KwindleAnimEffect::windowAdded);
     connect(effects, &EffectsHandler::windowClosed, this, &KwindleAnimEffect::windowClosed);
     connect(effects, &EffectsHandler::windowDeleted, this, [this](EffectWindow *w) {
+        m_margins.erase(w);
         if (m_animations.erase(w) + m_stretching.erase(w) > 0) {
             effects->addRepaintFull();
         }
@@ -106,8 +107,36 @@ bool KwindleAnimEffect::isStretching(EffectWindow *w) const
     if (QDateTime::currentMSecsSinceEpoch() > window->property("kwindleStretchUntil").toLongLong()) {
         return false;
     }
-    const QRectF target = window->property("kwindleTarget").toRectF();
-    return target.isValid() && !near(target, toQ(w->frameGeometry()));
+    QRectF expected, actual;
+    return stretchRects(w, expected, actual) && !near(expected, actual);
+}
+
+bool KwindleAnimEffect::stretchRects(EffectWindow *w, QRectF &expected, QRectF &actual) const
+{
+    Window *window = w->window();
+    const QRectF target = window ? window->property("kwindleTarget").toRectF() : QRectF();
+    if (!target.isValid()) {
+        return false;
+    }
+    // Compare buffers, not frames: some clients (Firefox/Zen) ack a new size
+    // and update their window geometry before redrawing, so the frame already
+    // matches while the old, smaller buffer is still what's on screen.
+    const auto it = m_margins.find(w);
+    const QMarginsF margins = it != m_margins.end() ? it->second : QMarginsF();
+    expected = target.marginsAdded(margins);
+    actual = toQ(w->bufferGeometry());
+    return actual.width() >= 1 && actual.height() >= 1;
+}
+
+void KwindleAnimEffect::learnMargins(EffectWindow *w)
+{
+    const QRectF frame = toQ(w->frameGeometry());
+    const QRectF buffer = toQ(w->bufferGeometry());
+    if (frame.isEmpty() || buffer.isEmpty()) {
+        return;
+    }
+    m_margins[w] = QMarginsF(frame.left() - buffer.left(), frame.top() - buffer.top(),
+                             buffer.right() - frame.right(), buffer.bottom() - frame.bottom());
 }
 
 bool KwindleAnimEffect::eventFilter(QObject *watched, QEvent *event)
@@ -140,6 +169,7 @@ bool KwindleAnimEffect::isAnimatedWindow(EffectWindow *w) const
 
 void KwindleAnimEffect::manage(EffectWindow *w)
 {
+    learnMargins(w);
     connect(w, &EffectWindow::windowFrameGeometryChanged, this, &KwindleAnimEffect::frameGeometryChanged);
     if (Window *window = w->window(); window && !m_effectWindows.contains(window)) {
         m_effectWindows[window] = w;
@@ -260,6 +290,10 @@ void KwindleAnimEffect::prePaintWindow(RenderView *view, EffectWindow *w, Window
             m_stretching.erase(w);
             effects->addRepaintFull(); // drop the last stretched frame
         }
+    } else if (Window *window = w->window();
+               window && QDateTime::currentMSecsSinceEpoch() > window->property("kwindleStretchUntil").toLongLong()) {
+        // Settled: remember how this window's buffer sits around its frame.
+        learnMargins(w);
     }
 
     effects->prePaintWindow(view, w, data);
@@ -304,15 +338,17 @@ KwindleAnimEffect::paintWindow(const RenderTarget &renderTarget, const RenderVie
             break;
         }
         }
-    } else if (m_stretching.contains(w) && w->window()) {
-        // Draw the current buffer at the box the tiler asked for.
-        const QRectF actual = toQ(w->frameGeometry());
-        const QRectF target = w->window()->property("kwindleTarget").toRectF();
-        if (actual.width() >= 1 && actual.height() >= 1 && target.isValid()) {
-            data.setXScale(data.xScale() * target.width() / actual.width());
-            data.setYScale(data.yScale() * target.height() / actual.height());
-            data.translate(target.x() - actual.x(), target.y() - actual.y());
-        }
+    } else if (QRectF expected, actual; m_stretching.contains(w) && stretchRects(w, expected, actual)) {
+        // Draw the current buffer where the tiler's box (plus the window's
+        // usual margins) says it should be. Scaling pivots on the frame's
+        // top-left, so solve for the translation that lands the buffer there.
+        const QPointF origin = toQ(w->frameGeometry()).topLeft();
+        const qreal sx = expected.width() / actual.width();
+        const qreal sy = expected.height() / actual.height();
+        data.setXScale(data.xScale() * sx);
+        data.setYScale(data.yScale() * sy);
+        data.translate(expected.x() - origin.x() - (actual.x() - origin.x()) * sx,
+                       expected.y() - origin.y() - (actual.y() - origin.y()) * sy);
     }
 
 #if KWINDLE_PAINT_RETURNS_BOOL

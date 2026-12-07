@@ -6,6 +6,8 @@
 
 #include <core/output.h>
 #include <cursor.h>
+#include <effect/effect.h>
+#include <effect/effecthandler.h>
 #include <effect/globals.h>
 #include <input_event.h>
 #include <pointer_input.h>
@@ -66,7 +68,10 @@ static void markAnimated(KWin::Window *w, bool animate)
 }
 
 Tiler::Tiler()
-    : KWin::InputEventFilter(KWin::InputFilterOrder::InteractiveMoveResize)
+    // Ahead of the effects filter: during a drag we hold a mouse grab for the
+    // cursor shape, and that filter would otherwise swallow the events.
+    : KWin::InputEventFilter(KWin::InputFilterOrder::TabBox)
+    , m_cursorGrab(std::make_unique<KWin::Effect>())
 {
     loadConfig();
 
@@ -105,6 +110,7 @@ Tiler::Tiler()
 
 Tiler::~Tiler()
 {
+    clearDragCursor();
     if (KWin::input()) {
         KWin::input()->uninstallInputEventFilter(this);
     }
@@ -341,7 +347,7 @@ void Tiler::unmanage(KWin::Window *w)
         return;
     }
     if (m_drag.window == w) {
-        KWin::input()->pointer()->removeEffectsOverrideCursor();
+        clearDragCursor();
         m_drag = {};
     }
     untile(w, true);
@@ -584,6 +590,11 @@ bool Tiler::pointerButton(KWin::PointerButtonEvent *event)
     if (event->state != KWin::PointerButtonState::Pressed || event->modifiersRelevantForShortcuts != Qt::MetaModifier) {
         return false;
     }
+    // We sit ahead of the effects filter now; leave Overview, the desktop
+    // grid etc. alone when they own the mouse.
+    if (KWin::effects && (KWin::effects->isMouseInterception() || KWin::effects->activeFullScreenEffect())) {
+        return false;
+    }
 
     DragMode mode;
     if (event->button == Qt::LeftButton) {
@@ -680,9 +691,9 @@ void Tiler::beginDrag(KWin::Window *w, DragMode mode, Qt::MouseButton button, co
             m_drag.corner = cursor.y() < c.y() ? CornerTopRight : CornerBottomRight;
         }
         const bool fdiag = m_drag.corner == CornerTopLeft || m_drag.corner == CornerBottomRight;
-        KWin::input()->pointer()->setEffectsOverrideCursor(fdiag ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor);
+        setDragCursor(fdiag ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor);
     } else {
-        KWin::input()->pointer()->setEffectsOverrideCursor(Qt::ClosedHandCursor);
+        setDragCursor(Qt::ClosedHandCursor);
     }
 }
 
@@ -690,7 +701,7 @@ void Tiler::updateDrag(const QPointF &cursor)
 {
     KWin::Window *w = m_drag.window;
     if (!w || w->isDeleted()) {
-        KWin::input()->pointer()->removeEffectsOverrideCursor();
+        clearDragCursor();
         m_drag = {};
         return;
     }
@@ -782,9 +793,23 @@ void Tiler::applyResize()
     w->moveResize(KWin::RectF(QRectF(pos.toPoint(), size.toSize())));
 }
 
+void Tiler::setDragCursor(Qt::CursorShape shape)
+{
+    if (KWin::effects) {
+        KWin::effects->startMouseInterception(m_cursorGrab.get(), shape);
+    }
+}
+
+void Tiler::clearDragCursor()
+{
+    if (KWin::effects) {
+        KWin::effects->stopMouseInterception(m_cursorGrab.get());
+    }
+}
+
 void Tiler::endDrag()
 {
-    KWin::input()->pointer()->removeEffectsOverrideCursor();
+    clearDragCursor();
 
     // Land the last bit of motion before letting go.
     if (m_resizeTimer->isActive() || !m_pendingResizeTick.isNull()) {

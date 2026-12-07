@@ -20,6 +20,7 @@
 #include <scene/item.h>
 #include <scene/windowitem.h>
 
+#include <QMarginsF>
 #include <QRectF>
 
 #ifndef KWINDLE_PAINT_RETURNS_BOOL
@@ -86,10 +87,15 @@ private:
     // (stretching the old buffer) until the client commits the new size.
     bool eventFilter(QObject *watched, QEvent *event) override;
     bool isStretching(EffectWindow *w) const;
+    // Where the buffer should be (target + the window's usual buffer/frame
+    // margins, e.g. client-side shadows) vs. where it is.
+    bool stretchRects(EffectWindow *w, QRectF &expected, QRectF &actual) const;
+    void learnMargins(EffectWindow *w);
 
     std::unordered_map<EffectWindow *, Animation> m_animations;
     std::unordered_map<QObject *, EffectWindow *> m_effectWindows;
     std::unordered_set<EffectWindow *> m_stretching;
+    std::unordered_map<EffectWindow *, QMarginsF> m_margins;
 };
 
 } // namespace KWin

@@ -24,6 +24,7 @@ class QAction;
 
 namespace KWin
 {
+class Effect;
 class LogicalOutput;
 class VirtualDesktop;
 class Window;
@@ -126,6 +127,13 @@ private:
     QPointF m_pendingResizeTick;
 
     QAction *m_toggleFloatAction = nullptr;
+
+    // KWin only shows a custom cursor while an effect has grabbed the mouse,
+    // so drags grab it with this placeholder (our filter runs before the
+    // effects filter, so the grab never receives events itself).
+    std::unique_ptr<KWin::Effect> m_cursorGrab;
+    void setDragCursor(Qt::CursorShape shape);
+    void clearDragCursor();
 
     // [Kwindle] in kwinrc
     int m_gapsIn = 3;
