@@ -1,0 +1,9 @@
+{
+    "KPlugin": {
+        "Id": "dwindleanim",
+        "Name": "Dwindle Animations",
+        "Description": "Hyprland-style popin and move animations",
+        "Category": "Appearance",
+        "EnabledByDefault": false
+    }
+}

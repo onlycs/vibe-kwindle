@@ -1,0 +1,8 @@
+{
+    "KPlugin": {
+        "Id": "dwindle",
+        "Name": "Dwindle",
+        "Description": "Hyprland-style dwindle tiling",
+        "EnabledByDefault": false
+    }
+}

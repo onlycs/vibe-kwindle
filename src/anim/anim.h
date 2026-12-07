@@ -1,0 +1,86 @@
+/*
+    KWin effect: Hyprland-style window animations, hardcoded to match
+
+        windows / windowsIn : 300ms md3_decel, popin 60%
+        windowsOut          : 300ms md3_accel, popin 60%
+        fade                : 300ms md3_decel
+
+    Moves/resizes are animated only when the dwindle tiler asks for it (see
+    dwindleAnimDeadline in tiler.cpp), so manual drags and resizes stay 1:1
+    like Hyprland's animate_mouse_windowdragging / animate_manual_resizes.
+
+    SPDX-License-Identifier: MPL-2.0
+*/
+
+#pragma once
+
+#include <effect/effect.h>
+#include <effect/effectwindow.h>
+#include <effect/timeline.h>
+#include <scene/item.h>
+#include <scene/windowitem.h>
+
+#include <QRectF>
+
+#ifndef DWINDLE_PAINT_RETURNS_BOOL
+#define DWINDLE_PAINT_RETURNS_BOOL 0
+#endif
+
+#include <unordered_map>
+
+namespace KWin
+{
+
+class DwindleAnimEffect : public Effect
+{
+    Q_OBJECT
+
+public:
+    DwindleAnimEffect();
+    ~DwindleAnimEffect() override;
+
+    void prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data) override;
+#if DWINDLE_PAINT_RETURNS_BOOL
+    bool
+#else
+    void
+#endif
+    paintWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data) override;
+    void postPaintScreen() override;
+    bool isActive() const override;
+    int requestedEffectChainPosition() const override;
+
+    static bool supported();
+
+private:
+    enum class Kind {
+        Open,
+        Close,
+        Move,
+    };
+
+    struct Animation
+    {
+        Kind kind = Kind::Move;
+        TimeLine timeLine;
+        bool waiting = false; // open animation waiting for the tiler to place the window
+        qint64 waitDeadline = 0;
+        QRectF from;
+        QRectF to;
+        EffectWindowDeletedRef deletedRef;
+        ItemEffect itemEffect;
+    };
+
+    void manage(EffectWindow *w);
+    void windowAdded(EffectWindow *w);
+    void windowClosed(EffectWindow *w);
+    void frameGeometryChanged(EffectWindow *w, const RectF &oldGeometry);
+
+    bool isAnimatedWindow(EffectWindow *w) const;
+    QRectF currentRect(EffectWindow *w, const Animation &anim) const;
+    void start(Animation &anim, Kind kind);
+
+    std::unordered_map<EffectWindow *, Animation> m_animations;
+};
+
+} // namespace KWin

@@ -1,0 +1,115 @@
+/*
+    KWin plugin: Hyprland-style dwindle tiling.
+
+    SPDX-License-Identifier: MPL-2.0
+*/
+
+#pragma once
+
+#include "tree.h"
+
+#include <input.h>
+#include <plugin.h>
+
+#include <QHash>
+#include <QPair>
+#include <QPointer>
+#include <QRegularExpression>
+
+#include <memory>
+
+class QAction;
+
+namespace KWin
+{
+class LogicalOutput;
+class VirtualDesktop;
+class Window;
+}
+
+namespace Dwindle
+{
+
+class Tiler : public KWin::Plugin, public KWin::InputEventFilter
+{
+    Q_OBJECT
+
+public:
+    Tiler();
+    ~Tiler() override;
+
+    bool pointerButton(KWin::PointerButtonEvent *event) override;
+    bool pointerMotion(KWin::PointerMotionEvent *event) override;
+
+private:
+    struct WindowState
+    {
+        bool floating = false;
+        QSizeF floatSize; // Hyprland's lastFloatingSize
+        Tree *tree = nullptr; // set while tiled
+        bool originalNoBorder = false;
+        QList<QMetaObject::Connection> connections;
+    };
+
+    enum class DragMode {
+        None,
+        Move,
+        Resize,
+    };
+
+    struct Drag
+    {
+        DragMode mode = DragMode::None;
+        Qt::MouseButton button = Qt::NoButton;
+        QPointer<KWin::Window> window;
+        QPointF beginCursor;
+        QPointF lastCursor;
+        QRectF beginGeometry;
+        QPointF hotspot;
+        unsigned corner = CornerNone;
+        bool draggingTiled = false;
+        QSizeF originalFloatSize;
+    };
+
+    using TreeKey = QPair<KWin::LogicalOutput *, KWin::VirtualDesktop *>;
+
+    void loadConfig();
+    void manage(KWin::Window *w);
+    void unmanage(KWin::Window *w);
+
+    bool isManageable(KWin::Window *w) const;
+    bool startsFloating(KWin::Window *w) const;
+
+    Tree *treeFor(KWin::Window *w);
+    QRectF workAreaFor(const TreeKey &key) const;
+
+    // Returns false if the window had to float instead.
+    bool tile(KWin::Window *w, bool animate);
+    void untile(KWin::Window *w, bool animate);
+    void retileIfMoved(KWin::Window *w);
+    void relayout(Tree *tree, bool animate);
+    void relayoutAll(bool animate);
+    void place(KWin::Window *w, const QRectF &box, const QRectF &area, bool animate);
+    void setFloatingGeometry(KWin::Window *w, const QRectF &around);
+
+    void toggleFloating();
+
+    void beginDrag(KWin::Window *w, DragMode mode, Qt::MouseButton button, const QPointF &cursor);
+    void updateDrag(const QPointF &cursor);
+    void endDrag();
+
+    QHash<KWin::Window *, WindowState> m_windows;
+    QHash<TreeKey, std::shared_ptr<Tree>> m_trees;
+    Drag m_drag;
+
+    QAction *m_toggleFloatAction = nullptr;
+
+    // [Dwindle] in kwinrc
+    int m_gapsIn = 3;
+    int m_gapsOut = 6;
+    QRegularExpression m_floatClasses;
+    QRegularExpression m_floatTitles;
+    QRegularExpression m_floatWindows; // matched against "<class> <title>"
+};
+
+} // namespace Dwindle

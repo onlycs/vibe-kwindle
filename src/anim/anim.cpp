@@ -1,0 +1,287 @@
+/*
+    SPDX-License-Identifier: MPL-2.0
+*/
+
+#include "anim.h"
+
+#include <effect/effecthandler.h>
+#include <window.h>
+
+#include <QDateTime>
+#include <QEasingCurve>
+
+#include <cmath>
+
+using namespace std::chrono_literals;
+
+namespace KWin
+{
+
+static constexpr std::chrono::milliseconds s_duration = 300ms; // Hyprland speed 3
+static constexpr qreal s_popin = 0.6; // popin 60%
+static constexpr qint64 s_openWaitMs = 250;
+
+static QEasingCurve bezier(qreal x1, qreal y1, qreal x2, qreal y2)
+{
+    QEasingCurve curve(QEasingCurve::BezierSpline);
+    curve.addCubicBezierSegment(QPointF(x1, y1), QPointF(x2, y2), QPointF(1, 1));
+    return curve;
+}
+
+static const QEasingCurve &md3Decel()
+{
+    static const QEasingCurve c = bezier(0.05, 0.7, 0.1, 1.0);
+    return c;
+}
+
+static const QEasingCurve &md3Accel()
+{
+    static const QEasingCurve c = bezier(0.3, 0.0, 0.8, 0.15);
+    return c;
+}
+
+static QRectF toQ(const RectF &r)
+{
+    return QRectF(r.x(), r.y(), r.width(), r.height());
+}
+
+static bool near(const QRectF &a, const QRectF &b)
+{
+    return std::abs(a.x() - b.x()) < 1 && std::abs(a.y() - b.y()) < 1 && std::abs(a.width() - b.width()) < 1 && std::abs(a.height() - b.height()) < 1;
+}
+
+static QRectF lerp(const QRectF &a, const QRectF &b, qreal t)
+{
+    return QRectF(a.x() + (b.x() - a.x()) * t,
+                  a.y() + (b.y() - a.y()) * t,
+                  a.width() + (b.width() - a.width()) * t,
+                  a.height() + (b.height() - a.height()) * t);
+}
+
+DwindleAnimEffect::DwindleAnimEffect()
+{
+    connect(effects, &EffectsHandler::windowAdded, this, &DwindleAnimEffect::windowAdded);
+    connect(effects, &EffectsHandler::windowClosed, this, &DwindleAnimEffect::windowClosed);
+    connect(effects, &EffectsHandler::windowDeleted, this, [this](EffectWindow *w) {
+        m_animations.erase(w);
+    });
+
+    const auto stacking = effects->stackingOrder();
+    for (EffectWindow *w : stacking) {
+        manage(w);
+    }
+}
+
+DwindleAnimEffect::~DwindleAnimEffect() = default;
+
+bool DwindleAnimEffect::supported()
+{
+    return effects->animationsSupported();
+}
+
+int DwindleAnimEffect::requestedEffectChainPosition() const
+{
+    return 50;
+}
+
+bool DwindleAnimEffect::isActive() const
+{
+    return !m_animations.empty();
+}
+
+bool DwindleAnimEffect::isAnimatedWindow(EffectWindow *w) const
+{
+    if (w->isPopupWindow() || w->isSpecialWindow() || w->isOutline() || w->isLockScreen()) {
+        return false;
+    }
+    if (w->isX11Client() && !w->isManaged()) {
+        return false;
+    }
+    const QString cls = w->windowClass();
+    if (cls.startsWith(QLatin1StringView("plasmashell")) || cls.startsWith(QLatin1StringView("ksmserver")) || cls.startsWith(QLatin1StringView("ksplashqml"))) {
+        return false;
+    }
+    return w->isNormalWindow() || w->isDialog();
+}
+
+void DwindleAnimEffect::manage(EffectWindow *w)
+{
+    connect(w, &EffectWindow::windowFrameGeometryChanged, this, &DwindleAnimEffect::frameGeometryChanged);
+}
+
+void DwindleAnimEffect::start(Animation &anim, Kind kind)
+{
+    anim.kind = kind;
+    anim.timeLine.reset();
+    anim.timeLine.setDirection(TimeLine::Forward);
+    anim.timeLine.setDuration(s_duration);
+    anim.timeLine.setEasingCurve(kind == Kind::Close ? md3Accel() : md3Decel());
+}
+
+void DwindleAnimEffect::windowAdded(EffectWindow *w)
+{
+    manage(w);
+
+    if (effects->activeFullScreenEffect() || !isAnimatedWindow(w) || !w->isVisible()) {
+        return;
+    }
+    if (w->data(WindowAddedGrabRole).value<void *>()) {
+        return;
+    }
+    w->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+
+    Animation &anim = m_animations[w];
+    start(anim, Kind::Open);
+    // Don't show the window until the tiler has had a chance to place it;
+    // decided on first paint (see prePaintWindow).
+    anim.waiting = true;
+    anim.waitDeadline = QDateTime::currentMSecsSinceEpoch() + s_openWaitMs;
+    anim.itemEffect = ItemEffect(w->windowItem());
+    effects->addRepaintFull();
+}
+
+void DwindleAnimEffect::windowClosed(EffectWindow *w)
+{
+    if (effects->activeFullScreenEffect() || !isAnimatedWindow(w) || !w->isVisible() || w->skipsCloseAnimation()
+        || w->data(WindowClosedGrabRole).value<void *>()) {
+        m_animations.erase(w);
+        return;
+    }
+    w->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+
+    Animation &anim = m_animations[w];
+    anim.waiting = false;
+    start(anim, Kind::Close);
+    anim.deletedRef = EffectWindowDeletedRef(w);
+    anim.itemEffect = ItemEffect(w->windowItem());
+    effects->addRepaintFull();
+}
+
+QRectF DwindleAnimEffect::currentRect(EffectWindow *w, const Animation &anim) const
+{
+    if (anim.kind != Kind::Move) {
+        return toQ(w->frameGeometry());
+    }
+    return lerp(anim.from, anim.to, anim.timeLine.value());
+}
+
+void DwindleAnimEffect::frameGeometryChanged(EffectWindow *w, const RectF &oldGeometry)
+{
+    auto it = m_animations.find(w);
+    if (it != m_animations.end() && it->second.kind != Kind::Move) {
+        return; // open/close animations follow the window on their own
+    }
+
+    Window *window = w->window();
+    const qint64 deadline = window ? window->property("dwindleAnimDeadline").toLongLong() : 0;
+    const bool wanted = QDateTime::currentMSecsSinceEpoch() <= deadline;
+
+    if (!wanted || w->isUserMove() || w->isUserResize() || w->isFullScreen() || !isAnimatedWindow(w) || effects->activeFullScreenEffect()) {
+        if (it != m_animations.end()) {
+            m_animations.erase(it);
+        }
+        return;
+    }
+
+    const QRectF target = toQ(w->frameGeometry());
+    const QRectF from = it != m_animations.end() ? currentRect(w, it->second) : toQ(oldGeometry);
+    if (near(from, target) || from.isEmpty()) {
+        return;
+    }
+
+    Animation &anim = m_animations[w];
+    start(anim, Kind::Move);
+    anim.from = from;
+    anim.to = target;
+    effects->addRepaintFull();
+}
+
+void DwindleAnimEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data)
+{
+    auto it = m_animations.find(w);
+    if (it != m_animations.end()) {
+        Animation &anim = it->second;
+        if (anim.waiting) {
+            Window *window = w->window();
+            const QRectF target = window ? window->property("dwindleTarget").toRectF() : QRectF();
+            const bool pending = target.isValid() && !near(target, toQ(w->frameGeometry()));
+            if (!pending || QDateTime::currentMSecsSinceEpoch() > anim.waitDeadline) {
+                anim.waiting = false;
+                start(anim, Kind::Open);
+            }
+        }
+        if (!anim.waiting) {
+            anim.timeLine.advance(view);
+        }
+        data.setTransformed();
+    }
+
+    effects->prePaintWindow(view, w, data);
+}
+
+#if DWINDLE_PAINT_RETURNS_BOOL
+bool
+#else
+void
+#endif
+DwindleAnimEffect::paintWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data)
+{
+    auto it = m_animations.find(w);
+    if (it != m_animations.end()) {
+        const Animation &anim = it->second;
+        const qreal t = anim.timeLine.value();
+
+        switch (anim.kind) {
+        case Kind::Open:
+        case Kind::Close: {
+            if (anim.waiting) {
+                data.multiplyOpacity(0.0);
+                break;
+            }
+            const qreal p = anim.kind == Kind::Open ? t : 1.0 - t;
+            const qreal s = s_popin + (1.0 - s_popin) * p;
+            data.setXScale(data.xScale() * s);
+            data.setYScale(data.yScale() * s);
+            data.translate((1.0 - s) * w->width() / 2.0, (1.0 - s) * w->height() / 2.0);
+            data.multiplyOpacity(p);
+            break;
+        }
+        case Kind::Move: {
+            const QRectF actual = toQ(w->frameGeometry());
+            if (actual.width() < 1 || actual.height() < 1) {
+                break;
+            }
+            const QRectF cur = lerp(anim.from, anim.to, t);
+            data.setXScale(data.xScale() * cur.width() / actual.width());
+            data.setYScale(data.yScale() * cur.height() / actual.height());
+            data.translate(cur.x() - actual.x(), cur.y() - actual.y());
+            break;
+        }
+        }
+    }
+
+#if DWINDLE_PAINT_RETURNS_BOOL
+    return effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
+#else
+    effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
+#endif
+}
+
+void DwindleAnimEffect::postPaintScreen()
+{
+    for (auto it = m_animations.begin(); it != m_animations.end();) {
+        it->first->addRepaintFull();
+        if (!it->second.waiting && it->second.timeLine.done()) {
+            if (it->second.kind == Kind::Open) {
+                it->first->setData(WindowAddedGrabRole, QVariant());
+            }
+            it = m_animations.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    effects->postPaintScreen();
+}
+
+} // namespace KWin
