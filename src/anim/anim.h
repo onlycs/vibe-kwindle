@@ -27,6 +27,7 @@
 #endif
 
 #include <unordered_map>
+#include <unordered_set>
 
 namespace KWin
 {
@@ -80,7 +81,15 @@ private:
     QRectF currentRect(EffectWindow *w, const Animation &anim) const;
     void start(Animation &anim, Kind kind);
 
+    // During manual resizes the tiler sets kwindleTarget faster than clients
+    // redraw. Like Hyprland, draw each such window at its target box
+    // (stretching the old buffer) until the client commits the new size.
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    bool isStretching(EffectWindow *w) const;
+
     std::unordered_map<EffectWindow *, Animation> m_animations;
+    std::unordered_map<QObject *, EffectWindow *> m_effectWindows;
+    std::unordered_set<EffectWindow *> m_stretching;
 };
 
 } // namespace KWin

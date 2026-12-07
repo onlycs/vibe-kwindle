@@ -37,6 +37,7 @@ namespace Kwindle
 //     placed, so the open animation can wait for it instead of popping in
 //     at KWin's initial placement.
 static constexpr qint64 s_animWindowMs = 500;
+static constexpr qint64 s_stretchWindowMs = 300; // how long a stretched buffer may stand in for a slow client
 static constexpr double s_dragFloatScale = 0.8489; // Hyprland's magic number
 
 static Handle handle(KWin::Window *w)
@@ -75,6 +76,10 @@ Tiler::Tiler()
     m_toggleFloatAction->setText(QStringLiteral("Kwindle: Toggle Floating"));
     KGlobalAccel::setGlobalShortcut(m_toggleFloatAction, QList<QKeySequence>{QKeySequence(Qt::META | Qt::Key_W)});
     connect(m_toggleFloatAction, &QAction::triggered, this, &Tiler::toggleFloating);
+
+    m_resizeTimer = new QTimer(this);
+    m_resizeTimer->setSingleShot(true);
+    connect(m_resizeTimer, &QTimer::timeout, this, &Tiler::applyResize);
 
     KWin::Workspace *ws = KWin::workspace();
     connect(ws, &KWin::Workspace::windowAdded, this, &Tiler::manage);
@@ -180,12 +185,32 @@ void Tiler::manage(KWin::Window *w)
         return;
     }
 
+    // Apps that restore a "maximized" state (Zen, KDE apps) come back windowed:
+    // the maximize lands after our placement otherwise and covers the tile.
+    if (w->maximizeMode() != KWin::MaximizeRestore) {
+        w->setMaximize(false, false);
+    }
+
     WindowState &state = m_windows[w];
-    state.floatSize = toQ(w->frameGeometry()).size();
+    state.managedAt = QDateTime::currentMSecsSinceEpoch();
+    state.floatSize = toQ(w->moveResizeGeometry()).size();
     state.originalNoBorder = w->noBorder();
     if (w->userCanSetNoBorder()) {
         w->setNoBorder(true);
     }
+
+    state.connections << connect(w, &KWin::Window::windowClassChanged, this, [this, w] {
+        recheckRules(w);
+    });
+    state.connections << connect(w, &KWin::Window::captionChanged, this, [this, w] {
+        recheckRules(w);
+    });
+    state.connections << connect(w, &KWin::Window::maximizedChanged, this, [this, w] {
+        refuseMaximize(w);
+    });
+    state.connections << connect(w, &KWin::Window::frameGeometryChanged, this, [this, w] {
+        enforceTileSize(w);
+    });
 
     state.connections << connect(w, &KWin::Window::closed, this, [this, w] {
         unmanage(w);
@@ -214,13 +239,99 @@ void Tiler::manage(KWin::Window *w)
         }
     });
 
-    if (startsFloating(w)) {
+    const bool floating = startsFloating(w);
+    qCDebug(KWIN_KWINDLE) << "manage" << w->resourceClass() << w->caption() << (floating ? "floating" : "tiled");
+
+    if (floating) {
         state.floating = true;
         return;
     }
     if (!w->isMinimized()) {
         tile(w, true);
     }
+}
+
+void Tiler::recheckRules(KWin::Window *w)
+{
+    auto it = m_windows.find(w);
+    if (it == m_windows.end() || it->userToggled || !it->tree || m_drag.window == w) {
+        return;
+    }
+    // Only while the app is still settling right after it opened.
+    if (QDateTime::currentMSecsSinceEpoch() - it->managedAt > 2000) {
+        return;
+    }
+    if (!startsFloating(w)) {
+        return;
+    }
+    qCDebug(KWIN_KWINDLE) << "late float rule match" << w->resourceClass() << w->caption();
+    const QRectF area = toQ(KWin::workspace()->clientArea(KWin::MaximizeArea, w));
+    untile(w, true);
+    it = m_windows.find(w);
+    it->floating = true;
+    setFloatingGeometry(w, area);
+    KWin::workspace()->raiseWindow(w);
+}
+
+void Tiler::refuseMaximize(KWin::Window *w)
+{
+    if (w->maximizeMode() == KWin::MaximizeRestore) {
+        return;
+    }
+    // Hyprland's layouts don't do maximize (Super+G is fullscreen), so put
+    // managed windows straight back. Deferred: we're inside KWin's maximize.
+    QTimer::singleShot(0, this, [this, w] {
+        auto it = m_windows.find(w);
+        if (it == m_windows.end() || w->isDeleted() || w->maximizeMode() == KWin::MaximizeRestore) {
+            return;
+        }
+        w->setMaximize(false, false);
+        if (it->tree) {
+            relayout(it->tree, true);
+        } else {
+            setFloatingGeometry(w, toQ(KWin::workspace()->clientArea(KWin::MaximizeArea, w)));
+        }
+    });
+}
+
+void Tiler::enforceTileSize(KWin::Window *w)
+{
+    auto it = m_windows.find(w);
+    // Not mid-drag: resizes then intentionally run ahead of what clients
+    // have committed, and re-sending would only add configures.
+    if (it == m_windows.end() || !it->tree || m_drag.mode != DragMode::None || w->isFullScreen() || w->isInteractiveMove() || w->isInteractiveResize()) {
+        return;
+    }
+    const QRectF target = w->property("kwindleTarget").toRectF();
+    if (!target.isValid()) {
+        return;
+    }
+    if (target != it->enforcedTarget) {
+        it->enforcedTarget = target;
+        it->enforceAttempts = 0;
+    }
+    const QRectF frame = toQ(w->frameGeometry());
+    const QRectF pending = toQ(w->moveResizeGeometry());
+    const auto near = [](const QRectF &a, const QRectF &b) {
+        return std::abs(a.x() - b.x()) < 1 && std::abs(a.y() - b.y()) < 1 && std::abs(a.width() - b.width()) < 1 && std::abs(a.height() - b.height()) < 1;
+    };
+    // Still waiting on a configure we sent, or already right.
+    if (near(frame, target) || (near(pending, target) && !near(frame, pending))) {
+        return;
+    }
+    if (it->enforceAttempts >= 3) {
+        return; // e.g. min size bigger than the tile: let the app win
+    }
+    ++it->enforceAttempts;
+    QTimer::singleShot(0, this, [this, w, target] {
+        if (!m_windows.contains(w) || w->isDeleted() || w->isFullScreen()) {
+            return;
+        }
+        if (w->maximizeMode() != KWin::MaximizeRestore) {
+            w->setMaximize(false, false);
+        }
+        w->moveResize(KWin::RectF(target));
+    });
 }
 
 void Tiler::unmanage(KWin::Window *w)
@@ -400,6 +511,11 @@ void Tiler::place(KWin::Window *w, const QRectF &box, const QRectF &area, bool a
         w->setMaximize(false, false);
     }
 
+    // Manual layout changes (drag-resize) get drawn at the new box right away
+    // by the kwindleanim effect, stretching the old buffer until the client
+    // redraws. Must be set before kwindleTarget, which is what the effect
+    // watches.
+    w->setProperty("kwindleStretchUntil", animate ? qint64(0) : QDateTime::currentMSecsSinceEpoch() + s_stretchWindowMs);
     w->setProperty("kwindleTarget", rect);
     if (toQ(w->moveResizeGeometry()) == rect) {
         return;
@@ -438,6 +554,7 @@ void Tiler::toggleFloating()
     if (it == m_windows.end() || w->isFullScreen()) {
         return;
     }
+    it->userToggled = true;
 
     if (it->tree) {
         const QRectF old = toQ(w->frameGeometry());
@@ -516,9 +633,15 @@ void Tiler::beginDrag(KWin::Window *w, DragMode mode, Qt::MouseButton button, co
     KWin::workspace()->activateWindow(w);
     KWin::workspace()->raiseWindow(w);
 
+    m_pendingResizeTick = {};
+    m_lastResizeApply.invalidate();
+
     QRectF geometry = toQ(w->moveResizeGeometry());
     auto it = m_windows.find(w);
     const bool tiled = it != m_windows.end() && it->tree;
+    if (it != m_windows.end()) {
+        it->userToggled = true; // the user placed it; stop re-checking rules
+    }
 
     if (mode == DragMode::Move && tiled) {
         // Lift the window out of the tree: it floats under the cursor at
@@ -588,7 +711,41 @@ void Tiler::updateDrag(const QPointF &cursor)
         return;
     }
 
-    if (tiled) {
+    Q_UNUSED(tiled);
+
+    // Resize: apply at most once per output frame. Every apply sends a
+    // configure to each affected client; doing it per mouse event (often
+    // 1000 Hz) leaves clients drawing stale sizes, which shows as tearing.
+    m_pendingResizeCursor = cursor;
+    m_pendingResizeTick += tick;
+    if (m_resizeTimer->isActive()) {
+        return;
+    }
+    const KWin::LogicalOutput *output = w->output();
+    const qint64 frameMs = output && output->refreshRate() > 0 ? std::max<qint64>(1, 1000000 / output->refreshRate()) : 16;
+    const qint64 elapsed = m_lastResizeApply.isValid() ? m_lastResizeApply.elapsed() : frameMs;
+    if (elapsed >= frameMs) {
+        applyResize();
+    } else {
+        m_resizeTimer->start(int(frameMs - elapsed));
+    }
+}
+
+void Tiler::applyResize()
+{
+    KWin::Window *w = m_drag.window;
+    if (m_drag.mode != DragMode::Resize || !w || w->isDeleted()) {
+        m_pendingResizeTick = {};
+        return;
+    }
+    m_lastResizeApply.restart();
+
+    const QPointF cursor = m_pendingResizeCursor;
+    const QPointF tick = m_pendingResizeTick;
+    m_pendingResizeTick = {};
+
+    auto it = m_windows.find(w);
+    if (it != m_windows.end() && it->tree) {
         it->tree->resize(handle(w), tick, m_drag.corner);
         relayout(it->tree, false);
         return;
@@ -628,6 +785,12 @@ void Tiler::updateDrag(const QPointF &cursor)
 void Tiler::endDrag()
 {
     KWin::input()->pointer()->removeEffectsOverrideCursor();
+
+    // Land the last bit of motion before letting go.
+    if (m_resizeTimer->isActive() || !m_pendingResizeTick.isNull()) {
+        m_resizeTimer->stop();
+        applyResize();
+    }
 
     const Drag drag = m_drag;
     m_drag = {};

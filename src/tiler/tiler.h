@@ -11,8 +11,10 @@
 #include <input.h>
 #include <plugin.h>
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPair>
+#include <QTimer>
 #include <QPointer>
 #include <QRegularExpression>
 
@@ -49,6 +51,16 @@ private:
         Tree *tree = nullptr; // set while tiled
         bool originalNoBorder = false;
         QList<QMetaObject::Connection> connections;
+
+        // Float rules are re-checked while the app settles its class/title
+        // right after mapping, unless the user already toggled it.
+        qint64 managedAt = 0;
+        bool userToggled = false;
+
+        // Re-send the tile size when a client commits something else
+        // (bounded, so clients with a larger minimum size don't loop).
+        QRectF enforcedTarget;
+        int enforceAttempts = 0;
     };
 
     enum class DragMode {
@@ -93,14 +105,25 @@ private:
     void setFloatingGeometry(KWin::Window *w, const QRectF &around);
 
     void toggleFloating();
+    void recheckRules(KWin::Window *w);
+    void refuseMaximize(KWin::Window *w);
+    void enforceTileSize(KWin::Window *w);
 
     void beginDrag(KWin::Window *w, DragMode mode, Qt::MouseButton button, const QPointF &cursor);
     void updateDrag(const QPointF &cursor);
+    void applyResize();
     void endDrag();
 
     QHash<KWin::Window *, WindowState> m_windows;
     QHash<TreeKey, std::shared_ptr<Tree>> m_trees;
     Drag m_drag;
+
+    // Resizes are applied at most once per output frame (Hyprland does the
+    // same); motion in between is accumulated here.
+    QTimer *m_resizeTimer = nullptr;
+    QElapsedTimer m_lastResizeApply;
+    QPointF m_pendingResizeCursor;
+    QPointF m_pendingResizeTick;
 
     QAction *m_toggleFloatAction = nullptr;
 

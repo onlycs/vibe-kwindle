@@ -64,6 +64,10 @@ KwindleAnimEffect::KwindleAnimEffect()
     connect(effects, &EffectsHandler::windowClosed, this, &KwindleAnimEffect::windowClosed);
     connect(effects, &EffectsHandler::windowDeleted, this, [this](EffectWindow *w) {
         m_animations.erase(w);
+        m_stretching.erase(w);
+        std::erase_if(m_effectWindows, [w](const auto &entry) {
+            return entry.second == w;
+        });
     });
 
     const auto stacking = effects->stackingOrder();
@@ -86,7 +90,36 @@ int KwindleAnimEffect::requestedEffectChainPosition() const
 
 bool KwindleAnimEffect::isActive() const
 {
-    return !m_animations.empty();
+    return !m_animations.empty() || !m_stretching.empty();
+}
+
+bool KwindleAnimEffect::isStretching(EffectWindow *w) const
+{
+    if (m_animations.contains(w)) {
+        return false; // animations already control where it's drawn
+    }
+    Window *window = w->window();
+    if (!window || w->isDeleted() || w->isFullScreen()) {
+        return false;
+    }
+    if (QDateTime::currentMSecsSinceEpoch() > window->property("kwindleStretchUntil").toLongLong()) {
+        return false;
+    }
+    const QRectF target = window->property("kwindleTarget").toRectF();
+    return target.isValid() && !near(target, toQ(w->frameGeometry()));
+}
+
+bool KwindleAnimEffect::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::DynamicPropertyChange
+        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() == "kwindleTarget") {
+        auto it = m_effectWindows.find(watched);
+        if (it != m_effectWindows.end() && isStretching(it->second)) {
+            m_stretching.insert(it->second);
+            effects->addRepaintFull();
+        }
+    }
+    return Effect::eventFilter(watched, event);
 }
 
 bool KwindleAnimEffect::isAnimatedWindow(EffectWindow *w) const
@@ -107,6 +140,10 @@ bool KwindleAnimEffect::isAnimatedWindow(EffectWindow *w) const
 void KwindleAnimEffect::manage(EffectWindow *w)
 {
     connect(w, &EffectWindow::windowFrameGeometryChanged, this, &KwindleAnimEffect::frameGeometryChanged);
+    if (Window *window = w->window(); window && !m_effectWindows.contains(window)) {
+        m_effectWindows[window] = w;
+        window->installEventFilter(this);
+    }
 }
 
 void KwindleAnimEffect::start(Animation &anim, Kind kind)
@@ -214,6 +251,12 @@ void KwindleAnimEffect::prePaintWindow(RenderView *view, EffectWindow *w, Window
             anim.timeLine.advance(view);
         }
         data.setTransformed();
+    } else if (m_stretching.contains(w)) {
+        if (isStretching(w)) {
+            data.setTransformed();
+        } else {
+            m_stretching.erase(w);
+        }
     }
 
     effects->prePaintWindow(view, w, data);
@@ -258,6 +301,15 @@ KwindleAnimEffect::paintWindow(const RenderTarget &renderTarget, const RenderVie
             break;
         }
         }
+    } else if (m_stretching.contains(w) && w->window()) {
+        // Draw the current buffer at the box the tiler asked for.
+        const QRectF actual = toQ(w->frameGeometry());
+        const QRectF target = w->window()->property("kwindleTarget").toRectF();
+        if (actual.width() >= 1 && actual.height() >= 1 && target.isValid()) {
+            data.setXScale(data.xScale() * target.width() / actual.width());
+            data.setYScale(data.yScale() * target.height() / actual.height());
+            data.translate(target.x() - actual.x(), target.y() - actual.y());
+        }
     }
 
 #if KWINDLE_PAINT_RETURNS_BOOL
@@ -279,6 +331,11 @@ void KwindleAnimEffect::postPaintScreen()
         } else {
             ++it;
         }
+    }
+
+    // Keep repainting until every stretched client has caught up.
+    if (!m_stretching.empty()) {
+        effects->addRepaintFull();
     }
 
     effects->postPaintScreen();
