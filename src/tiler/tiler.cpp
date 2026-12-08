@@ -121,6 +121,9 @@ Tiler::~Tiler()
         if (it.key()->userCanSetNoBorder()) {
             it.key()->setNoBorder(it->originalNoBorder);
         }
+        if (it->keptAbove) {
+            it.key()->setKeepAbove(false);
+        }
     }
 }
 
@@ -249,11 +252,30 @@ void Tiler::manage(KWin::Window *w)
     qCDebug(KWIN_KWINDLE) << "manage" << w->resourceClass() << w->caption() << (floating ? "floating" : "tiled");
 
     if (floating) {
-        state.floating = true;
+        setFloating(w, true);
         return;
     }
     if (!w->isMinimized()) {
         tile(w, true);
+    }
+}
+
+void Tiler::setFloating(KWin::Window *w, bool floating)
+{
+    auto it = m_windows.find(w);
+    if (it == m_windows.end()) {
+        return;
+    }
+    it->floating = floating;
+    // Like Hyprland, floating windows always sit above tiled ones: keep-above
+    // puts them in KWin's Above layer, while an active fullscreen window
+    // (Active layer) still covers everything.
+    if (floating && !it->keptAbove && !w->keepAbove()) {
+        it->keptAbove = true;
+        w->setKeepAbove(true);
+    } else if (!floating && it->keptAbove) {
+        it->keptAbove = false;
+        w->setKeepAbove(false);
     }
 }
 
@@ -274,7 +296,7 @@ void Tiler::recheckRules(KWin::Window *w)
     const QRectF area = toQ(KWin::workspace()->clientArea(KWin::MaximizeArea, w));
     untile(w, true);
     it = m_windows.find(w);
-    it->floating = true;
+    setFloating(w, true);
     setFloatingGeometry(w, area);
     KWin::workspace()->raiseWindow(w);
 }
@@ -390,7 +412,7 @@ bool Tiler::tile(KWin::Window *w, bool animate)
 
     Tree *tree = treeFor(w);
     if (!tree) {
-        it->floating = true;
+        setFloating(w, true);
         return false;
     }
     for (const auto &[key, t] : m_trees.asKeyValueRange()) {
@@ -415,13 +437,13 @@ bool Tiler::tile(KWin::Window *w, bool animate)
     const QSizeF slot = tree->predictedSlot(openingOn);
     const QSizeF maxSize = w->maxSize();
     if (maxSize.width() < slot.width() || maxSize.height() < slot.height()) {
-        it->floating = true;
+        setFloating(w, true);
         return false;
     }
 
     tree->insert(handle(w), openingOn, cursor);
     it->tree = tree;
-    it->floating = false;
+    setFloating(w, false);
 
     if (w->userCanSetNoBorder()) {
         w->setNoBorder(true);
@@ -460,7 +482,7 @@ void Tiler::retileIfMoved(KWin::Window *w)
         // e.g. pinned to all desktops: Hyprland only pins floating windows.
         it = m_windows.find(w);
         if (it != m_windows.end()) {
-            it->floating = true;
+            setFloating(w, true);
         }
     }
 }
@@ -566,14 +588,14 @@ void Tiler::toggleFloating()
         const QRectF old = toQ(w->frameGeometry());
         untile(w, true);
         it = m_windows.find(w);
-        it->floating = true;
+        setFloating(w, true);
         setFloatingGeometry(w, old);
         KWin::workspace()->raiseWindow(w);
     } else {
         it->floatSize = toQ(w->frameGeometry()).size();
-        it->floating = false;
+        setFloating(w, false);
         if (!tile(w, true)) {
-            m_windows[w].floating = true;
+            setFloating(w, true);
         }
     }
 }
@@ -831,7 +853,7 @@ void Tiler::endDrag()
             // Drop back into whichever tree is under the window now, next to
             // the tile closest to the cursor, on the half the cursor is in.
             if (!tile(w, true)) {
-                m_windows[w].floating = true;
+                setFloating(w, true);
             }
             m_windows[w].floatSize = drag.originalFloatSize;
         } else if (drag.mode == DragMode::Resize && !it->tree) {

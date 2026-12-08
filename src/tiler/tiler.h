@@ -51,6 +51,7 @@ private:
         QSizeF floatSize; // Hyprland's lastFloatingSize
         Tree *tree = nullptr; // set while tiled
         bool originalNoBorder = false;
+        bool keptAbove = false; // we set keep-above because it floats
         QList<QMetaObject::Connection> connections;
 
         // Float rules are re-checked while the app settles its class/title
@@ -105,6 +106,7 @@ private:
     void place(KWin::Window *w, const QRectF &box, const QRectF &area, bool animate);
     void setFloatingGeometry(KWin::Window *w, const QRectF &around);
 
+    void setFloating(KWin::Window *w, bool floating);
     void toggleFloating();
     void recheckRules(KWin::Window *w);
     void refuseMaximize(KWin::Window *w);
