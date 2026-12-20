@@ -3,6 +3,7 @@
 */
 
 #include "tiler.h"
+#include "xdgtiled.h"
 
 #include <core/output.h>
 #include <cursor.h>
@@ -124,6 +125,7 @@ Tiler::~Tiler()
         if (it->keptAbove) {
             it.key()->setKeepAbove(false);
         }
+        setXdgTiled(it.key(), false);
     }
 }
 
@@ -277,6 +279,8 @@ void Tiler::setFloating(KWin::Window *w, bool floating)
         it->keptAbove = false;
         w->setKeepAbove(false);
     }
+    // Tell the client it's tiled so it takes the tile size as given.
+    setXdgTiled(w, !floating);
 }
 
 void Tiler::recheckRules(KWin::Window *w)

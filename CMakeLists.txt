@@ -22,6 +22,7 @@ target_sources(kwindle PRIVATE
     src/tiler/main.cpp
     src/tiler/tiler.cpp
     src/tiler/tree.cpp
+    src/tiler/xdgtiled.cpp
 )
 target_link_libraries(kwindle PRIVATE
     KWin::kwin
